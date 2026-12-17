@@ -22,6 +22,12 @@ from app.schemas.chat import (
 )
 from app.schemas.ticket import TicketCreateRequest
 from app.services.groq_service import generate_troubleshooting_reply
+from app.services.hindsight_service import (
+    NEW_CHAT_DEFAULT_RECALL_QUERY,
+    recall_employee_memories,
+    retain_ticket_confirmation_memory,
+    retain_troubleshooting_memory,
+)
 from app.services.ticket_service import create_ticket, serialize_ticket
 
 
@@ -62,7 +68,7 @@ def _load_linked_tickets(db: Session, conversation_id: int) -> list[Ticket]:
 def create_conversation(
     db: Session, current_user: User, payload: ConversationCreateRequest
 ) -> ConversationResponse:
-    """Create and persist a new support chat conversation for the employee."""
+    """Create a new support chat conversation and recall relevant Hindsight memories."""
     title = (payload.title or "").strip() or "New Support Chat"
     conv = Conversation(
         employee_id=current_user.id,
@@ -71,7 +77,24 @@ def create_conversation(
     db.add(conv)
     db.commit()
     db.refresh(conv)
-    return ConversationResponse.model_validate(conv)
+
+    recall_query = (
+        title
+        if title.lower() != "new support chat"
+        else NEW_CHAT_DEFAULT_RECALL_QUERY
+    )
+    memory_ctx = recall_employee_memories(user=current_user, query=recall_query)
+
+    return ConversationResponse(
+        id=conv.id,
+        employee_id=conv.employee_id,
+        title=conv.title,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+        used_memory=memory_ctx.used_memory,
+        memory_summary=memory_ctx.memory_summary,
+        recalled_memories=memory_ctx.memories,
+    )
 
 
 def list_conversations(db: Session, current_user: User) -> list[ConversationResponse]:
@@ -130,12 +153,14 @@ def send_chat_message(
 
     conv = _get_owned_conversation_or_404(db, conversation_id, current_user)
     linked_tickets = _load_linked_tickets(db, conv.id)
+    memory_ctx = recall_employee_memories(user=current_user, query=content)
 
     ai_result = generate_troubleshooting_reply(
         user=current_user,
         history=list(conv.messages),
         latest_user_content=content,
         linked_tickets=linked_tickets,
+        recalled_memories=memory_ctx.memories if memory_ctx.used_memory else None,
     )
 
     now = datetime.now(timezone.utc)
@@ -154,8 +179,8 @@ def send_chat_message(
         conversation_id=conv.id,
         sender=MessageSender.ASSISTANT.value,
         content=ai_result.reply,
-        used_memory=False,
-        memory_summary=None,
+        used_memory=memory_ctx.used_memory,
+        memory_summary=memory_ctx.memory_summary if memory_ctx.used_memory else None,
         suggested_ticket_json=suggested_json,
         created_at=now + timedelta(milliseconds=1),
     )
@@ -174,6 +199,13 @@ def send_chat_message(
     db.refresh(assistant_msg)
     db.refresh(conv)
 
+    retain_troubleshooting_memory(
+        user=current_user,
+        conversation_id=conv.id,
+        user_message=content,
+        ai_result=ai_result,
+    )
+
     return ChatTurnResponse(
         conversation_id=conv.id,
         conversation_title=conv.title,
@@ -185,6 +217,9 @@ def send_chat_message(
         ticket_recommended=ai_result.ticket_recommended,
         suggested_ticket=ai_result.suggested_ticket,
         requires_confirmation=ai_result.ticket_recommended,
+        used_memory=memory_ctx.used_memory,
+        memory_summary=memory_ctx.memory_summary if memory_ctx.used_memory else None,
+        recalled_memories=memory_ctx.memories,
         model_used=ai_result.model_used,
     )
 
@@ -225,6 +260,12 @@ def confirm_ticket_from_chat(
     db.add(confirm_msg)
     db.commit()
     db.refresh(confirm_msg)
+
+    retain_ticket_confirmation_memory(
+        user=current_user,
+        conversation_id=conv.id,
+        ticket=ticket,
+    )
 
     return ConfirmTicketFromChatResponse(
         conversation_id=conv.id,

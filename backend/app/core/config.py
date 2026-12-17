@@ -27,6 +27,8 @@ class Settings(BaseSettings):
 
     HINDSIGHT_BASE_URL: str = "http://localhost:8888"
     HINDSIGHT_API_KEY: str = ""
+    HINDSIGHT_TIMEOUT_SECONDS: float = 5.0
+    HINDSIGHT_ENABLED: bool = True
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE) if ENV_FILE.exists() else None,

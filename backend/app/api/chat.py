@@ -14,6 +14,7 @@ from app.schemas.chat import (
     ConversationCreateRequest,
     ConversationDetailResponse,
     ConversationResponse,
+    HindsightStatusResponse,
 )
 from app.services.chat_service import (
     confirm_ticket_from_chat,
@@ -23,8 +24,15 @@ from app.services.chat_service import (
     list_conversations,
     send_chat_message,
 )
+from app.services.hindsight_service import check_hindsight_connection
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
+
+
+@router.get("/memory/status", response_model=HindsightStatusResponse)
+def get_memory_status(current_user: User = Depends(get_current_user)):
+    """Check Hindsight persistent memory connectivity and return the user's bank ID."""
+    return check_hindsight_connection(current_user)
 
 
 @router.post(

@@ -101,6 +101,7 @@ def _candidate_models() -> list[str]:
 def _build_system_prompt(
     user: User,
     linked_tickets: Optional[list[Ticket]] = None,
+    recalled_memories: Optional[list[str]] = None,
 ) -> str:
     """Build the structured IT helpdesk system prompt with strict grounding rules."""
     ticket_context = "None. No support ticket has been created for this conversation yet."
@@ -111,11 +112,22 @@ def _build_system_prompt(
         ]
         ticket_context = "\n".join(lines)
 
+    memory_section = ""
+    if recalled_memories:
+        mem_lines = "\n".join(f"- {mem}" for mem in recalled_memories)
+        memory_section = (
+            "Recalled persistent Hindsight memories for this employee (from prior sessions):\n"
+            f"{mem_lines}\n"
+            "Use these recalled facts to personalize troubleshooting and avoid repeating steps "
+            "that already failed, while still confirming the employee's current symptoms.\n\n"
+        )
+
     department = user.department or "General"
     return (
         "You are WorkAssist AI, an enterprise IT helpdesk troubleshooting assistant.\n"
         f"Authenticated employee: {user.full_name} (Department: {department}, Role: {user.role}).\n"
         f"Existing saved tickets linked to this conversation:\n{ticket_context}\n\n"
+        f"{memory_section}"
         "Follow this structured troubleshooting workflow:\n"
         "1. gathering_info: When details are missing or unclear (device/OS, exact error message, "
         "affected app, scope, recent changes, or what was already tried), ask 1-3 concise, "
@@ -312,6 +324,7 @@ def generate_troubleshooting_reply(
     history: list[Message],
     latest_user_content: str,
     linked_tickets: Optional[list[Ticket]] = None,
+    recalled_memories: Optional[list[str]] = None,
 ) -> AITroubleshootingResult:
     """Call Groq LLM to generate a structured IT troubleshooting turn."""
     if not is_groq_configured():
@@ -320,7 +333,11 @@ def generate_troubleshooting_reply(
             detail="Groq AI service is not configured. Please set GROQ_API_KEY in .env.",
         )
 
-    system_prompt = _build_system_prompt(user=user, linked_tickets=linked_tickets)
+    system_prompt = _build_system_prompt(
+        user=user,
+        linked_tickets=linked_tickets,
+        recalled_memories=recalled_memories,
+    )
     messages = _build_message_history(
         system_prompt=system_prompt,
         history=history,

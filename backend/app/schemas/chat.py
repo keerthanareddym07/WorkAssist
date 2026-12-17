@@ -59,6 +59,9 @@ class ConversationResponse(BaseModel):
     title: str
     created_at: datetime
     updated_at: datetime
+    used_memory: bool = False
+    memory_summary: Optional[str] = None
+    recalled_memories: list[str] = []
 
 
 class ConversationDetailResponse(ConversationResponse):
@@ -87,7 +90,20 @@ class ChatTurnResponse(BaseModel):
     ticket_recommended: bool = False
     suggested_ticket: Optional[SuggestedTicketPayload] = None
     requires_confirmation: bool = False
+    used_memory: bool = False
+    memory_summary: Optional[str] = None
+    recalled_memories: list[str] = []
     model_used: str
+
+
+class HindsightStatusResponse(BaseModel):
+    """Live Hindsight memory connectivity status for the current employee."""
+
+    enabled: bool
+    reachable: bool
+    base_url: str
+    bank_id: str
+    api_version: Optional[str] = None
 
 
 class ConfirmTicketFromChatRequest(BaseModel):
