@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analytics, auth, employees, tickets
+from app.api import analytics, auth, chat, employees, tickets
 from app.core.config import settings
 from app.init_db import init_db
+from app.services.groq_service import is_groq_configured, resolve_groq_model
 
 
 @asynccontextmanager
@@ -40,6 +41,7 @@ app.include_router(auth.router)
 app.include_router(employees.router)
 app.include_router(tickets.router)
 app.include_router(analytics.router)
+app.include_router(chat.router)
 
 
 @app.get("/", tags=["Health"])
@@ -60,6 +62,7 @@ def health_check():
         "status": "healthy",
         "app": settings.APP_NAME,
         "environment": settings.APP_ENV,
-        "groq_configured": bool(settings.GROQ_API_KEY and settings.GROQ_API_KEY != "your_groq_api_key_here"),
+        "groq_configured": is_groq_configured(),
+        "groq_model": resolve_groq_model(),
         "hindsight_base_url": settings.HINDSIGHT_BASE_URL,
     }

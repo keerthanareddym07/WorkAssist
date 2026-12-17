@@ -15,12 +15,15 @@ from app.schemas.auth import (
 )
 from app.schemas.chat import (
     ChatSendMessageRequest,
+    ChatTurnResponse,
     ConfirmTicketFromChatRequest,
+    ConfirmTicketFromChatResponse,
     ConversationCreateRequest,
     ConversationDetailResponse,
     ConversationResponse,
     MessageResponse,
     SuggestedTicketPayload,
+    TroubleshootingStage,
 )
 from app.schemas.ticket import (
     TicketCreateRequest,
@@ -44,11 +47,14 @@ __all__ = [
     "TicketDetailResponse",
     "ConversationCreateRequest",
     "SuggestedTicketPayload",
+    "TroubleshootingStage",
     "MessageResponse",
     "ConversationResponse",
     "ConversationDetailResponse",
     "ChatSendMessageRequest",
+    "ChatTurnResponse",
     "ConfirmTicketFromChatRequest",
+    "ConfirmTicketFromChatResponse",
     "EmployeeDashboardResponse",
     "AdminSummaryStats",
     "CategoryCount",
