@@ -168,6 +168,7 @@ def retain_troubleshooting_memory(
     user_message: str,
     ai_result: AITroubleshootingResult,
     conversation_title: Optional[str] = None,
+    recalled_memories: Optional[list[str]] = None,
 ) -> bool:
     """Retain relevant employee troubleshooting context in their isolated Hindsight bank."""
     if not _is_hindsight_configured():
@@ -190,6 +191,27 @@ def retain_troubleshooting_memory(
         f"{header} reported: {cleaned_user_msg}",
         f"Troubleshooting stage: {stage}.",
     ]
+    if recalled_memories:
+        historical_context = []
+        seen_context = set()
+        total_chars = 0
+        for memory in recalled_memories:
+            cleaned_memory = str(memory).strip()
+            if not cleaned_memory or cleaned_memory in seen_context:
+                continue
+            seen_context.add(cleaned_memory)
+            remaining = 1800 - total_chars
+            if remaining <= 0:
+                break
+            cleaned_memory = cleaned_memory[:min(600, remaining)]
+            historical_context.append(cleaned_memory)
+            total_chars += len(cleaned_memory)
+        if historical_context:
+            parts.append(
+                "Previously recalled Hindsight context (historical; "
+                "AI suggestions are not proof of completed actions): "
+                + " | ".join(historical_context)
+            )
     if ai_result.known_environment:
         parts.append(f"Known device/environment: {ai_result.known_environment}")
     if ai_result.confirmed_failed_steps:

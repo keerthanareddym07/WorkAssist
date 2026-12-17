@@ -221,6 +221,7 @@ def send_chat_message(
         user_message=content,
         ai_result=ai_result,
         conversation_title=conv.title,
+        recalled_memories=memory_ctx.memories if memory_ctx.used_memory else None,
     )
 
     return ChatTurnResponse(
