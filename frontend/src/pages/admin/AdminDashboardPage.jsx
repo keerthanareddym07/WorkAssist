@@ -211,6 +211,7 @@ export default function AdminDashboardPage() {
                   stroke="#4f46e5"
                   strokeWidth={2.5}
                   fill="url(#trendGrad)"
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -238,6 +239,7 @@ export default function AdminDashboardPage() {
                     innerRadius={52}
                     outerRadius={82}
                     paddingAngle={3}
+                    isAnimationActive={false}
                   >
                     {byStatus.map((entry) => (
                       <Cell
@@ -295,12 +297,13 @@ export default function AdminDashboardPage() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={byCategory}
-                margin={{ top: 10, right: 16, left: -16, bottom: 0 }}
+                margin={{ top: 10, right: 20, left: -12, bottom: 8 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis
                   dataKey="category"
-                  tick={{ fontSize: 12, fill: "#64748b" }}
+                  interval={0}
+                  tick={{ fontSize: 11, fill: "#64748b" }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -322,7 +325,8 @@ export default function AdminDashboardPage() {
                   name="Tickets"
                   fill="#4f46e5"
                   radius={[6, 6, 0, 0]}
-                  barSize={42}
+                  maxBarSize={48}
+                  isAnimationActive={false}
                 />
               </BarChart>
             </ResponsiveContainer>

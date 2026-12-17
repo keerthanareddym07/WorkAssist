@@ -171,14 +171,14 @@ export default function AdminTicketsPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  <th className="py-3.5 px-4">Ticket ID</th>
-                  <th className="py-3.5 px-4">Subject</th>
-                  <th className="py-3.5 px-4">Employee</th>
-                  <th className="py-3.5 px-4">Category</th>
-                  <th className="py-3.5 px-4">Priority</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Assigned Agent</th>
-                  <th className="py-3.5 px-4">Updated</th>
+                  <th className="py-3.5 px-3">Ticket ID</th>
+                  <th className="py-3.5 px-3">Subject</th>
+                  <th className="py-3.5 px-3">Employee</th>
+                  <th className="py-3.5 px-3">Category</th>
+                  <th className="py-3.5 px-3">Priority</th>
+                  <th className="py-3.5 px-3">Status</th>
+                  <th className="py-3.5 px-3">Assigned Agent</th>
+                  <th className="py-3.5 px-3">Updated</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -187,7 +187,7 @@ export default function AdminTicketsPage() {
                     key={ticket.id}
                     className="hover:bg-slate-50 transition-colors"
                   >
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <Link
                         to={`/admin/tickets/${ticket.id}`}
                         className="font-mono text-xs font-semibold text-brand-700 bg-brand-50 px-2.5 py-1 rounded hover:bg-brand-100"
@@ -195,15 +195,15 @@ export default function AdminTicketsPage() {
                         {ticket.ticket_code}
                       </Link>
                     </td>
-                    <td className="py-3.5 px-4 max-w-xs">
+                    <td className="py-3.5 px-3 min-w-[220px] max-w-md">
                       <Link
                         to={`/admin/tickets/${ticket.id}`}
-                        className="font-semibold text-slate-900 hover:text-brand-700 line-clamp-1"
+                        className="font-semibold text-slate-900 hover:text-brand-700 line-clamp-2"
                       >
                         {ticket.title}
                       </Link>
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <div className="text-xs">
                         <p className="font-medium text-slate-900">
                           {ticket.employee_name || "Employee"}
@@ -213,16 +213,16 @@ export default function AdminTicketsPage() {
                         </p>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <CategoryBadge category={ticket.category} />
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <PriorityBadge priority={ticket.priority} />
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
+                    <td className="py-3.5 px-3 whitespace-nowrap">
                       <StatusBadge status={ticket.status} />
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                    <td className="py-3.5 px-3 whitespace-nowrap text-xs">
                       {ticket.assigned_admin_name ? (
                         <span className="font-medium text-slate-800">
                           {ticket.assigned_admin_name}
@@ -233,7 +233,7 @@ export default function AdminTicketsPage() {
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap text-xs text-slate-500">
+                    <td className="py-3.5 px-3 whitespace-nowrap text-xs text-slate-500">
                       {formatShortDate(ticket.updated_at)}
                     </td>
                   </tr>

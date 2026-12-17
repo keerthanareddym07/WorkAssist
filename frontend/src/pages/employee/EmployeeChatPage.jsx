@@ -815,7 +815,7 @@ export default function EmployeeChatPage() {
           className="p-3 sm:p-4 border-t border-slate-200 bg-white flex items-end gap-2.5"
         >
           <textarea
-            rows={1}
+            rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -824,8 +824,8 @@ export default function EmployeeChatPage() {
                 handleSend(e);
               }
             }}
-            placeholder="Describe your IT or workplace issue (Press Enter to send, Shift+Enter for new line)..."
-            className="flex-1 resize-none px-4 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600 max-h-32"
+            placeholder="Describe your IT or workplace issue... (Enter to send, Shift+Enter for new line)"
+            className="flex-1 resize-none px-4 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-600 max-h-32 leading-snug"
           />
           <button
             type="submit"

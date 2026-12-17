@@ -223,10 +223,10 @@ export default function TicketHistoryPage() {
                         {ticket.ticket_code}
                       </Link>
                     </td>
-                    <td className="py-3.5 px-4 max-w-xs">
+                    <td className="py-3.5 px-4 min-w-[220px] max-w-md">
                       <Link
                         to={`/employee/tickets/${ticket.id}`}
-                        className="font-semibold text-slate-900 hover:text-brand-700 line-clamp-1"
+                        className="font-semibold text-slate-900 hover:text-brand-700 line-clamp-2"
                       >
                         {ticket.title}
                       </Link>
