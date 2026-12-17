@@ -21,7 +21,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     description="AI-Powered Enterprise Helpdesk System with Groq and Hindsight Persistent Memory",
-    version="0.4.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 
@@ -31,6 +31,8 @@ app.add_middleware(
         settings.FRONTEND_URL,
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -50,7 +52,8 @@ def root():
     return {
         "service": settings.APP_NAME,
         "status": "running",
-        "phase": "Phase 2 - Project Setup & Skeleton",
+        "version": "1.0.0",
+        "phase": "Integrated Full-Stack Application",
     }
 
 
