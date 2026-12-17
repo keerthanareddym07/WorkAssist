@@ -465,3 +465,150 @@ def test_hindsight_unavailable_degrades_gracefully_without_sqlite_simulation(
     )
     # Also ensure hindsight_service bank ID format is strictly per employee
     assert hindsight_service.get_employee_bank_id(99) == "workassist-employee-99"
+
+
+def test_memory_aware_retention_distinguishes_device_failed_and_suggested_steps(
+    memory_client: TestClient, hindsight_server, monkeypatch
+):
+    """Verify retained memory captures device/OS, confirmed failed steps, and unconfirmed suggestions separately."""
+    base_url, banks_store = hindsight_server
+    monkeypatch.setattr(settings, "HINDSIGHT_BASE_URL", base_url)
+    monkeypatch.setattr(settings, "HINDSIGHT_API_KEY", "")
+    monkeypatch.setattr(settings, "HINDSIGHT_ENABLED", True)
+    monkeypatch.setattr(settings, "HINDSIGHT_TIMEOUT_SECONDS", 3.0)
+
+    fake_groq = _FakeGroqClient(
+        [
+            {
+                "reply": "Got it, on your HP laptop running Windows 11, let's test a focused driver check. Also, which floor or access point are you connected to?",
+                "troubleshooting_stage": "troubleshooting",
+                "follow_up_questions": ["Which office floor or meeting room are you in when it drops?"],
+                "troubleshooting_steps": [
+                    "Check Windows Device Manager for Intel Wi-Fi driver errors.",
+                    "Disable Wi-Fi power saving under Adapter Power Management.",
+                ],
+                "ticket_recommended": False,
+                "suggested_ticket": None,
+                "memory_observations": {
+                    "known_device_or_environment": "HP laptop, Windows 11",
+                    "confirmed_failed_steps": [
+                        "Forget and reconnect corporate Wi-Fi",
+                        "Run ipconfig /flushdns",
+                    ],
+                    "confirmed_resolved_steps": [],
+                },
+                "conversation_title": "Office Wi-Fi Disconnecting",
+            },
+            {
+                "reply": "Since forgetting Wi-Fi and flushing DNS already failed on your HP Windows 11 laptop, let's check if disabling 802.11ax power saving helps or whether you'd like to open a Network ticket.",
+                "troubleshooting_stage": "ready_for_ticket",
+                "follow_up_questions": [],
+                "troubleshooting_steps": [
+                    "Disable Wi-Fi power saving under Adapter Power Management.",
+                    "Check Event Viewer WLAN-AutoConfig logs for disconnect reason codes.",
+                ],
+                "ticket_recommended": True,
+                "suggested_ticket": {
+                    "title": "Recurring office Wi-Fi disconnects on HP Windows 11 laptop",
+                    "description": "Office Wi-Fi drops repeatedly on HP Windows 11 laptop. Reconnecting Wi-Fi and flushing DNS failed.",
+                    "category": "Network",
+                    "priority": "High",
+                },
+                "memory_observations": {
+                    "known_device_or_environment": "HP laptop, Windows 11",
+                    "confirmed_failed_steps": [
+                        "Forget and reconnect corporate Wi-Fi",
+                        "Run ipconfig /flushdns",
+                    ],
+                    "confirmed_resolved_steps": [],
+                },
+                "conversation_title": "Office Wi-Fi Follow-up",
+            },
+        ]
+    )
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setattr(groq_service, "Groq", lambda api_key: fake_groq)
+
+    alex_auth = _login(memory_client, "alex.employee@workassist.com", "Employee@123")
+    alex_headers = {"Authorization": f"Bearer {alex_auth['access_token']}"}
+    alex_id = alex_auth["user"]["id"]
+
+    sarah_auth = _login(memory_client, "sarah.employee@workassist.com", "Employee@123")
+    sarah_headers = {"Authorization": f"Bearer {sarah_auth['access_token']}"}
+
+    # Conversation 1: Alex reports HP laptop + Windows 11 and failed steps
+    conv1 = memory_client.post(
+        "/api/chat/conversations",
+        headers=alex_headers,
+        json={"title": "Office Wi-Fi Disconnecting"},
+    ).json()
+
+    t1 = memory_client.post(
+        f"/api/chat/conversations/{conv1['id']}/messages",
+        headers=alex_headers,
+        json={
+            "content": (
+                "My office Wi-Fi keeps disconnecting on my HP laptop with Windows 11. "
+                "I already tried forgetting the Wi-Fi network and running ipconfig /flushdns, and both failed."
+            )
+        },
+    )
+    assert t1.status_code == 200
+
+    retained_entries = banks_store[f"workassist-employee-{alex_id}"]
+    assert len(retained_entries) == 1
+    retained_text = retained_entries[0]["text"]
+    assert "Known device/environment: HP laptop, Windows 11" in retained_text
+    assert "Confirmed failed troubleshooting steps (do NOT repeat blindly):" in retained_text
+    assert "Forget and reconnect corporate Wi-Fi" in retained_text
+    assert "AI suggested steps (NOT yet confirmed attempted by employee):" in retained_text
+
+    # Conversation 2: Alex reports Wi-Fi still disconnecting; Hindsight recalls device & failed steps
+    conv2 = memory_client.post(
+        "/api/chat/conversations",
+        headers=alex_headers,
+        json={"title": "Office Wi-Fi Follow-up"},
+    ).json()
+    assert conv2["used_memory"] is True
+    assert any("HP laptop, Windows 11" in m for m in conv2["recalled_memories"])
+
+    t2 = memory_client.post(
+        f"/api/chat/conversations/{conv2['id']}/messages",
+        headers=alex_headers,
+        json={"content": "My office Wi-Fi is still disconnecting."},
+    )
+    assert t2.status_code == 200
+    t2_data = t2.json()
+    assert t2_data["used_memory"] is True
+    assert t2_data["requires_confirmation"] is True
+    assert t2_data["ticket_recommended"] is True
+
+    # Verify Groq system prompt explicitly enforces memory grounding and anti-repetition rules
+    prompt_call_2 = fake_groq.completions.calls[1]["messages"][0]["content"]
+    assert "HP laptop, Windows 11" in prompt_call_2
+    assert "Confirmed failed troubleshooting steps" in prompt_call_2
+    assert "AI suggested steps (NOT yet confirmed attempted by employee)" in prompt_call_2
+    assert "do NOT ask the employee for them again" in prompt_call_2
+    assert "NEVER fabricate prior attempts or assume an unconfirmed suggested step was completed" in prompt_call_2
+
+    # Confirm no ticket was created before explicit employee confirmation
+    all_alex_tickets = memory_client.get("/api/employees/tickets", headers=alex_headers).json()
+    assert not any("Recurring office Wi-Fi disconnects" in t["title"] for t in all_alex_tickets)
+
+    # Confirm ticket explicitly
+    confirm = memory_client.post(
+        f"/api/chat/conversations/{conv2['id']}/confirm-ticket",
+        headers=alex_headers,
+        json=t2_data["suggested_ticket"],
+    )
+    assert confirm.status_code == 201
+    assert confirm.json()["ticket"]["ticket_code"] == "WA-1006"
+
+    # Sarah still cannot recall Alex's HP laptop or Wi-Fi memories
+    sarah_conv = memory_client.post(
+        "/api/chat/conversations",
+        headers=sarah_headers,
+        json={"title": "Office Wi-Fi Disconnecting"},
+    ).json()
+    assert sarah_conv["used_memory"] is False
+    assert sarah_conv["recalled_memories"] == []

@@ -107,7 +107,7 @@ def check_hindsight_connection(user: User) -> dict[str, object]:
 def recall_employee_memories(
     user: User,
     query: str,
-    max_results: int = 5,
+    max_results: int = 8,
 ) -> MemoryRecallContext:
     """Recall relevant memories from the employee's isolated Hindsight bank.
 
@@ -124,7 +124,7 @@ def recall_employee_memories(
             response = client.recall(
                 bank_id=bank_id,
                 query=cleaned_query,
-                max_tokens=1024,
+                max_tokens=1536,
                 budget="mid",
             )
     except ApiException as exc:
@@ -167,6 +167,7 @@ def retain_troubleshooting_memory(
     conversation_id: int,
     user_message: str,
     ai_result: AITroubleshootingResult,
+    conversation_title: Optional[str] = None,
 ) -> bool:
     """Retain relevant employee troubleshooting context in their isolated Hindsight bank."""
     if not _is_hindsight_configured():
@@ -179,14 +180,32 @@ def retain_troubleshooting_memory(
     bank_id = get_employee_bank_id(user.id)
     department = user.department or "General"
     stage = ai_result.troubleshooting_stage.value
+    topic = (conversation_title or ai_result.conversation_title or "").strip()
+
+    header = f"Employee {user.full_name} (Department: {department})"
+    if topic and topic.lower() != "new support chat":
+        header += f" — Topic: {topic}"
 
     parts = [
-        f"Employee {user.full_name} (Department: {department}) reported: {cleaned_user_msg}",
+        f"{header} reported: {cleaned_user_msg}",
         f"Troubleshooting stage: {stage}.",
     ]
+    if ai_result.known_environment:
+        parts.append(f"Known device/environment: {ai_result.known_environment}")
+    if ai_result.confirmed_failed_steps:
+        parts.append(
+            "Confirmed failed troubleshooting steps (do NOT repeat blindly): "
+            + "; ".join(ai_result.confirmed_failed_steps[:6])
+        )
+    if ai_result.confirmed_resolved_steps:
+        parts.append(
+            "Confirmed resolved steps: "
+            + "; ".join(ai_result.confirmed_resolved_steps[:6])
+        )
     if ai_result.troubleshooting_steps:
         parts.append(
-            "Suggested steps: " + "; ".join(ai_result.troubleshooting_steps[:4])
+            "AI suggested steps (NOT yet confirmed attempted by employee): "
+            + "; ".join(ai_result.troubleshooting_steps[:4])
         )
     if ai_result.follow_up_questions:
         parts.append(

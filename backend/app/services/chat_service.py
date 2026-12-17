@@ -137,6 +137,21 @@ def delete_conversation(
     db.commit()
 
 
+def _build_recall_query(conv: Conversation, latest_content: str) -> str:
+    """Build a focused Hindsight recall query capturing topic, device, and prior outcomes."""
+    parts = [latest_content.strip()]
+    title = (conv.title or "").strip()
+    if (
+        title
+        and title.lower() != "new support chat"
+        and title.lower() not in latest_content.lower()
+    ):
+        parts.insert(0, title)
+    # Surface employee device/OS facts and prior troubleshooting attempts in the same recall
+    parts.append("device OS prior troubleshooting attempts and outcomes")
+    return " | ".join(parts)
+
+
 def send_chat_message(
     db: Session,
     conversation_id: int,
@@ -153,7 +168,8 @@ def send_chat_message(
 
     conv = _get_owned_conversation_or_404(db, conversation_id, current_user)
     linked_tickets = _load_linked_tickets(db, conv.id)
-    memory_ctx = recall_employee_memories(user=current_user, query=content)
+    recall_query = _build_recall_query(conv, content)
+    memory_ctx = recall_employee_memories(user=current_user, query=recall_query)
 
     ai_result = generate_troubleshooting_reply(
         user=current_user,
@@ -204,6 +220,7 @@ def send_chat_message(
         conversation_id=conv.id,
         user_message=content,
         ai_result=ai_result,
+        conversation_title=conv.title,
     )
 
     return ChatTurnResponse(

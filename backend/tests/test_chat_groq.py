@@ -350,3 +350,75 @@ def test_missing_groq_key_returns_503_without_saving_orphan_messages(
 
     detail = client.get(f"/api/chat/conversations/{conv_id}", headers=alex_headers).json()
     assert len(detail["messages"]) == 0
+
+
+def test_system_prompt_grounding_and_focused_step_cap(chat_client, monkeypatch):
+    """Verify prompt grounding rules and that overly long step lists are capped to 4 focused steps."""
+    client, _ = chat_client
+
+    overly_long_steps_payload = [
+        {
+            "reply": "Based on your HP Windows 11 laptop details, here are focused next checks. What exact error appears in Event Viewer?",
+            "troubleshooting_stage": "troubleshooting",
+            "follow_up_questions": ["What exact error appears in Windows Event Viewer?"],
+            "troubleshooting_steps": [
+                "Step 1: Disable Wi-Fi power saving.",
+                "Step 2: Check Event Viewer WLAN-AutoConfig logs.",
+                "Step 3: Test on 5GHz-only band.",
+                "Step 4: Update Intel Wi-Fi driver.",
+                "Step 5: Extra generic step that should be capped.",
+                "Step 6: Another extra generic step.",
+                "Step 7: Seventh generic step.",
+            ],
+            "ticket_recommended": False,
+            "suggested_ticket": None,
+            "memory_observations": {
+                "known_device_or_environment": "HP laptop, Windows 11",
+                "confirmed_failed_steps": ["Flush DNS"],
+                "confirmed_resolved_steps": [],
+            },
+            "conversation_title": "Focused Wi-Fi Troubleshooting",
+        }
+    ]
+    fake_client = _FakeGroqClient(overly_long_steps_payload)
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "test-groq-key")
+    monkeypatch.setattr(groq_service, "Groq", lambda api_key: fake_client)
+
+    alex_auth = _login(client, "alex.employee@workassist.com", "Employee@123")
+    alex_headers = {"Authorization": f"Bearer {alex_auth['access_token']}"}
+    conv_id = client.post("/api/chat/conversations", headers=alex_headers).json()["id"]
+
+    turn = client.post(
+        f"/api/chat/conversations/{conv_id}/messages",
+        headers=alex_headers,
+        json={"content": "My office Wi-Fi keeps disconnecting."},
+    )
+    assert turn.status_code == 200
+    data = turn.json()
+    assert len(data["troubleshooting_steps"]) == 4
+    assert len(data["follow_up_questions"]) == 1
+
+    # Verify prompt builder with recalled memory enforces no re-asking, no blind repeats, and no fabrication
+    from app.models.user import User as UserModel
+
+    dummy_user = UserModel(
+        id=1,
+        full_name="Alex Rivera",
+        email="alex.employee@workassist.com",
+        password_hash="x",
+        role="employee",
+        department="Software Engineering",
+    )
+    prompt = groq_service._build_system_prompt(
+        user=dummy_user,
+        linked_tickets=[],
+        recalled_memories=[
+            "Known device/environment: HP laptop, Windows 11",
+            "Confirmed failed troubleshooting steps (do NOT repeat blindly): Forget Wi-Fi; Flush DNS",
+        ],
+    )
+    assert "Treat device model, OS, department, and symptoms stated in recalled memories as KNOWN facts" in prompt
+    assert "NEVER re-ask for device model, OS, or facts already present in memory or history" in prompt
+    assert "Do NOT recommend steps that are confirmed to have already failed" in prompt
+    assert "NEVER fabricate prior attempts or assume an unconfirmed suggested step was completed" in prompt
+    assert "maximum 4 steps" in prompt

@@ -1,6 +1,6 @@
 """Groq LLM integration for AI-powered structured IT troubleshooting."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import logging
 import re
@@ -72,6 +72,9 @@ class AITroubleshootingResult:
     suggested_ticket: Optional[SuggestedTicketPayload]
     conversation_title: Optional[str]
     model_used: str
+    known_environment: Optional[str] = None
+    confirmed_failed_steps: list[str] = field(default_factory=list)
+    confirmed_resolved_steps: list[str] = field(default_factory=list)
 
 
 def is_groq_configured() -> bool:
@@ -118,8 +121,13 @@ def _build_system_prompt(
         memory_section = (
             "Recalled persistent Hindsight memories for this employee (from prior sessions):\n"
             f"{mem_lines}\n"
-            "Use these recalled facts to personalize troubleshooting and avoid repeating steps "
-            "that already failed, while still confirming the employee's current symptoms.\n\n"
+            "MEMORY GROUNDING RULES:\n"
+            "- Treat device model, OS, department, and symptoms stated in recalled memories as KNOWN facts; "
+            "do NOT ask the employee for them again unless they mention switching devices.\n"
+            "- Distinguish CONFIRMED attempted/failed steps from steps that were only SUGGESTED earlier.\n"
+            "- Do NOT recommend steps that are confirmed to have already failed for this issue unless a "
+            "prerequisite changed and you explicitly explain why retrying is worthwhile.\n"
+            "- NEVER fabricate prior attempts or assume an unconfirmed suggested step was completed.\n\n"
         )
 
     department = user.department or "General"
@@ -129,16 +137,18 @@ def _build_system_prompt(
         f"Existing saved tickets linked to this conversation:\n{ticket_context}\n\n"
         f"{memory_section}"
         "Follow this structured troubleshooting workflow:\n"
-        "1. gathering_info: When details are missing or unclear (device/OS, exact error message, "
-        "affected app, scope, recent changes, or what was already tried), ask 1-3 concise, "
-        "targeted follow-up questions before proposing a ticket.\n"
-        "2. troubleshooting: When you have enough context, provide clear, actionable step-by-step "
-        "troubleshooting instructions tailored to the employee's issue and ask them to test and "
-        "report the result.\n"
+        "1. gathering_info: FIRST check recalled Hindsight memories and current conversation history for "
+        "device/OS, affected app, and prior attempts. Ask 1-2 concise follow-up questions ONLY for "
+        "genuinely missing details (such as current error message, scope, or whether an unconfirmed prior "
+        "suggestion was tried). NEVER re-ask for device model, OS, or facts already present in memory or history.\n"
+        "2. troubleshooting: When you have enough context, provide 2-4 focused, actionable, non-redundant "
+        "troubleshooting steps (maximum 4 steps) tailored to the known device/OS, skipping any steps already "
+        "confirmed to have failed. Never output long generic checklists.\n"
         "3. resolved: When the employee confirms the issue is fixed, acknowledge the resolution "
         "and set ticket_recommended to false.\n"
         "4. ready_for_ticket: Recommend a ticket ONLY when troubleshooting did not resolve the "
-        "problem or when admin intervention is clearly required (hardware replacement/docking, "
+        "problem (including when prior attempts already failed and no further safe self-service steps remain) "
+        "or when admin intervention is clearly required (hardware replacement/docking, "
         "account/SSO/permission provisioning, persistent crashes, or infrastructure outages). "
         "Set ticket_recommended to true, populate suggested_ticket, and ask the employee to "
         "review and confirm ticket creation.\n\n"
@@ -146,6 +156,8 @@ def _build_system_prompt(
         "- NEVER invent or mention any fake ticket ID or ticket code (such as WA-1006 or #1234).\n"
         "- NEVER claim that a ticket has already been created, logged, or submitted unless it "
         "appears in 'Existing saved tickets linked to this conversation' above.\n"
+        "- NEVER invent prior troubleshooting attempts or assume the employee executed a previously suggested step "
+        "unless they explicitly confirmed doing so.\n"
         "- Ticket creation ONLY happens after the employee explicitly confirms.\n"
         "- Make sure 'reply' is a complete, clear, polite conversational message for the employee.\n"
         "- Allowed category values: Hardware, Software, Network, Account and Access, Email, Other.\n"
@@ -154,14 +166,19 @@ def _build_system_prompt(
         "{\n"
         '  "reply": "string",\n'
         '  "troubleshooting_stage": "gathering_info | troubleshooting | resolved | ready_for_ticket",\n'
-        '  "follow_up_questions": ["string"],\n'
-        '  "troubleshooting_steps": ["string"],\n'
+        '  "follow_up_questions": ["string (only genuinely missing info)"],\n'
+        '  "troubleshooting_steps": ["string (2-4 focused steps max, excluding confirmed-failed steps)"],\n'
         '  "ticket_recommended": false,\n'
         '  "suggested_ticket": null | {\n'
         '    "title": "string (5-12 words)",\n'
-        '    "description": "string (clear summary including symptoms and steps tried)",\n'
+        '    "description": "string (clear summary including symptoms and confirmed steps tried)",\n'
         '    "category": "Hardware | Software | Network | Account and Access | Email | Other",\n'
         '    "priority": "Low | Medium | High | Critical"\n'
+        "  },\n"
+        '  "memory_observations": {\n'
+        '    "known_device_or_environment": "string or null (only explicitly stated/recalled device, OS, app facts)",\n'
+        '    "confirmed_failed_steps": ["string (only steps explicitly confirmed tried and failed)"],\n'
+        '    "confirmed_resolved_steps": ["string (only steps explicitly confirmed to have worked)"]\n'
         "  },\n"
         '  "conversation_title": "string (short 3-6 word topic title)"\n'
         "}"
@@ -275,6 +292,21 @@ def _normalize_suggested_ticket(
         category=_normalize_category(raw_ticket.get("category")),
         priority=_normalize_priority(raw_ticket.get("priority")),
     )
+
+
+def _extract_memory_observations(
+    raw_obs: Any,
+) -> tuple[Optional[str], list[str], list[str]]:
+    """Safely extract structured device/attempt observations returned by Groq."""
+    if not isinstance(raw_obs, dict):
+        return None, [], []
+    raw_env = raw_obs.get("known_device_or_environment")
+    known_env = str(raw_env).strip()[:300] if raw_env is not None and str(raw_env).strip() else None
+    if known_env and known_env.lower() in {"null", "none", "unknown", "n/a"}:
+        known_env = None
+    failed = _normalize_str_list(raw_obs.get("confirmed_failed_steps"))[:6]
+    resolved = _normalize_str_list(raw_obs.get("confirmed_resolved_steps"))[:6]
+    return known_env, failed, resolved
 
 
 def _sanitize_reply(
@@ -423,8 +455,11 @@ def generate_troubleshooting_reply(
             model_used=used_model,
         )
 
-    follow_up_questions = _normalize_str_list(payload.get("follow_up_questions"))
-    troubleshooting_steps = _normalize_str_list(payload.get("troubleshooting_steps"))
+    follow_up_questions = _normalize_str_list(payload.get("follow_up_questions"))[:3]
+    troubleshooting_steps = _normalize_str_list(payload.get("troubleshooting_steps"))[:4]
+    known_environment, confirmed_failed_steps, confirmed_resolved_steps = (
+        _extract_memory_observations(payload.get("memory_observations"))
+    )
     raw_recommended = bool(payload.get("ticket_recommended", False))
     suggested_ticket = _normalize_suggested_ticket(
         payload.get("suggested_ticket"), raw_recommended
@@ -461,4 +496,7 @@ def generate_troubleshooting_reply(
         suggested_ticket=suggested_ticket,
         conversation_title=conversation_title,
         model_used=used_model,
+        known_environment=known_environment,
+        confirmed_failed_steps=confirmed_failed_steps,
+        confirmed_resolved_steps=confirmed_resolved_steps,
     )
