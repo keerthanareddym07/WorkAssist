@@ -1,76 +1,86 @@
-import { useEffect, useState } from "react";
-import { ShieldCheck, Server, BrainCircuit, Ticket } from "lucide-react";
-import api from "./services/api";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "./components/ProtectedRoute";
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import AdminLayout from "./layouts/AdminLayout";
+import EmployeeLayout from "./layouts/EmployeeLayout";
+import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
+import AdminEmployeesPage from "./pages/admin/AdminEmployeesPage";
+import AdminLoginPage from "./pages/admin/AdminLoginPage";
+import AdminTicketDetailPage from "./pages/admin/AdminTicketDetailPage";
+import AdminTicketsPage from "./pages/admin/AdminTicketsPage";
+import LoginPage from "./pages/auth/LoginPage";
+import RegisterPage from "./pages/auth/RegisterPage";
+import ConversationHistoryPage from "./pages/employee/ConversationHistoryPage";
+import EmployeeChatPage from "./pages/employee/EmployeeChatPage";
+import EmployeeDashboardPage from "./pages/employee/EmployeeDashboardPage";
+import EmployeeProfilePage from "./pages/employee/EmployeeProfilePage";
+import TicketDetailsPage from "./pages/employee/TicketDetailsPage";
+import TicketHistoryPage from "./pages/employee/TicketHistoryPage";
+
+function RoleHomeRedirect() {
+  const { isAuthenticated, user, loading } = useAuth();
+  if (loading) return null;
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/login" replace />;
+  }
+  return (
+    <Navigate
+      to={user.role === "admin" ? "/admin/dashboard" : "/employee/dashboard"}
+      replace
+    />
+  );
+}
 
 function App() {
-  const [health, setHealth] = useState(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    api
-      .get("/api/health")
-      .then((res) => setHealth(res.data))
-      .catch(() =>
-        setError("Backend API is not reachable yet on http://localhost:8000.")
-      );
-  }, []);
-
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <div className="max-w-2xl w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-brand-900 text-white flex items-center justify-center">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">WorkAssist</h1>
-            <p className="text-sm text-slate-500">
-              AI-Powered Enterprise Helpdesk System
-            </p>
-          </div>
-        </div>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<RoleHomeRedirect />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/admin/login" element={<AdminLoginPage />} />
 
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 mb-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
-              <Server className="h-4 w-4 text-brand-600" />
-              Backend API Connection
-            </div>
-            {health ? (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
-                Connected ({health.status})
-              </span>
-            ) : (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
-                {error ? "Disconnected" : "Checking..."}
-              </span>
-            )}
-          </div>
-          {error && <p className="text-xs text-rose-600 mt-2">{error}</p>}
-        </div>
+          {/* Employee Portal */}
+          <Route
+            path="/employee"
+            element={
+              <ProtectedRoute requiredRole="employee">
+                <EmployeeLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<EmployeeDashboardPage />} />
+            <Route path="chat" element={<EmployeeChatPage />} />
+            <Route path="chat/:conversationId" element={<EmployeeChatPage />} />
+            <Route path="conversations" element={<ConversationHistoryPage />} />
+            <Route path="tickets" element={<TicketHistoryPage />} />
+            <Route path="tickets/:ticketId" element={<TicketDetailsPage />} />
+            <Route path="profile" element={<EmployeeProfilePage />} />
+          </Route>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm text-slate-600">
-          <div className="p-4 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 mb-1">
-              <BrainCircuit className="h-4 w-4 text-brand-600" />
-              Phase 2 Skeleton Ready
-            </div>
-            <p>
-              React, Vite, Tailwind CSS, Lucide icons, and Recharts configured.
-            </p>
-          </div>
-          <div className="p-4 rounded-xl border border-slate-200">
-            <div className="flex items-center gap-2 font-semibold text-slate-800 mb-1">
-              <Ticket className="h-4 w-4 text-brand-600" />
-              Next: Phase 3
-            </div>
-            <p>
-              Database schema, SQLAlchemy models, and demo data seeding.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+          {/* Administrator Portal */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute requiredRole="admin">
+                <AdminLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<AdminDashboardPage />} />
+            <Route path="tickets" element={<AdminTicketsPage />} />
+            <Route path="tickets/:ticketId" element={<AdminTicketDetailPage />} />
+            <Route path="employees" element={<AdminEmployeesPage />} />
+          </Route>
+
+          <Route path="/dashboard" element={<RoleHomeRedirect />} />
+          <Route path="*" element={<RoleHomeRedirect />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 
