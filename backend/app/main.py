@@ -1,14 +1,26 @@
 """FastAPI entry point for WorkAssist backend."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.init_db import init_db
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Initialize SQLite tables and demo records on application startup."""
+    init_db()
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="AI-Powered Enterprise Helpdesk System with Groq and Hindsight Persistent Memory",
-    version="0.2.0",
+    version="0.3.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
