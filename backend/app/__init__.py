@@ -1,0 +1,1 @@
+"""WorkAssist backend application package."""
