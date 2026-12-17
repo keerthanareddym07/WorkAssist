@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import analytics, auth, employees, tickets
 from app.core.config import settings
 from app.init_db import init_db
 
@@ -19,7 +20,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     description="AI-Powered Enterprise Helpdesk System with Groq and Hindsight Persistent Memory",
-    version="0.3.0",
+    version="0.4.0",
     lifespan=lifespan,
 )
 
@@ -34,6 +35,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(auth.router)
+app.include_router(employees.router)
+app.include_router(tickets.router)
+app.include_router(analytics.router)
 
 
 @app.get("/", tags=["Health"])
